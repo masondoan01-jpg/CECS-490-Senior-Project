@@ -14,3 +14,11 @@ Adafruit_PN532 nfcTop(CS_TOP);
 Adafruit_PN532 nfcBottom(CS_BOTTOM);
 Adafruit_PN532 nfcBottom(CS_LEFT);
 Adafruit_PN532 nfcRight(CS_RIGHT);
+
+
+
+// Scan Zone Code
+struct NFCZone {
+    const char* name;
+    Ada
+};
