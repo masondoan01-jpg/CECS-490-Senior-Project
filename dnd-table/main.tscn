@@ -1,0 +1,21 @@
+[gd_scene format=3 uid="uid://djog58qw1wwon"]
+
+[ext_resource type="PackedScene" uid="uid://dqrab4j832ihf" path="res://explosion.tscn" id="1_1bvp3"]
+[ext_resource type="Script" uid="uid://b48kp7t18fr4g" path="res://map_background.gd" id="2_lquwl"]
+[ext_resource type="Texture2D" uid="uid://3vbnsif63am2" path="res://assets/Riverside.jpg" id="3_7mycd"]
+[ext_resource type="Texture2D" uid="uid://4bmjepudt55u" path="res://assets/Desert.jpg" id="4_272bh"]
+
+[node name="Main" type="Node2D" unique_id=723618227]
+
+[node name="Explosion" parent="." unique_id=510019935 instance=ExtResource("1_1bvp3")]
+
+[node name="MapLayer" type="Node2D" parent="." unique_id=1728405948]
+script = ExtResource("2_lquwl")
+
+[node name="Map1" type="Sprite2D" parent="MapLayer" unique_id=256129062]
+texture = ExtResource("3_7mycd")
+
+[node name="Map2" type="Sprite2D" parent="MapLayer" unique_id=143078778]
+position = Vector2(5.3335114, -2.999981)
+scale = Vector2(1.1676596, 1.1676596)
+texture = ExtResource("4_272bh")
