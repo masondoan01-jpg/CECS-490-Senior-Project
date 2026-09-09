@@ -45,3 +45,13 @@ func spawn_bombardment(count: int = 8):
 			)
 			add_child(explosion)
 		)
+host@dnd-table-local:~ $ lsusb
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 2109:3431 VIA Labs, Inc. Hub
+Bus 001 Device 004: ID 046d:c52b Logitech, Inc. Unifying Receiver
+Bus 001 Device 011: ID 388d:0024 Lofree HYZEN67@Lofree
+Bus 002 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+host@dnd-table-local:~ $ 
+
+
+
