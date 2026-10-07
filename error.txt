@@ -1,0 +1,8 @@
+Terminal Error 
+host@dnd-table-local:~ $ ./Godot_v4.7.2-stable_linux.arm64
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+ERROR: Condition "ctxErrorOccurred || !gl_display.context->glx_context" is true. Returning: ERR_UNCONFIGURED
+   at: _create_context (platform/linuxbsd/x11/gl_manager_x11.cpp:194)
+WARNING: Your video card drivers seem not to support the required OpenGL version, switching to OpenGLES.
+     at: DisplayServerX11 (platform/linuxbsd/x11/display_server_x11.cpp:7201)
+OpenGL API OpenGL ES 3.1 Mesa 26.2.0-1~bpo13+0~rpt3 - Compatibility - Using Device: Broadcom - V3D 4.2.14.0
