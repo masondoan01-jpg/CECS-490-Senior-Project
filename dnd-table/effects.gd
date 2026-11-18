@@ -1,0 +1,282 @@
+extends Node2D
+## Procedural effect recipes. main.gd calls setup() once, then play(card_id).
+## A recipe is a list of steps. "at" is the delay in seconds before a step runs.
+
+const SCREEN := Vector2(1920, 1080)
+const EXPLOSION_SCENE := preload("res://explosion.tscn")
+
+var world: Node2D
+var overlay: CanvasLayer
+var _sfx: Array[AudioStreamPlayer] = []
+var _sfx_next := 0
+
+var aliases := {
+	"spell_sorcerer_scorching_ray": "spell_wizard_scorching_ray",
+}
+
+var recipes := {
+	"boss_intro": [
+		{"kind": "flash", "color": Color(0.8, 0.0, 0.0, 0.6), "dur": 0.9},
+		{"kind": "shake", "amp": 16.0, "dur": 0.7},
+	],
+
+	# ---- Seal Surge ----
+	"fx_seal_blinding_light": [
+		{"kind": "flash", "color": Color(1.0, 1.0, 0.9, 1.0), "dur": 1.4},
+		{"kind": "ring", "color": Color(1.0, 1.0, 0.8, 0.9), "dur": 1.2, "radius": 900.0},
+	],
+	"fx_seal_fire_damage_burst": [
+		{"kind": "flash", "color": Color(1.0, 0.5, 0.1, 0.6), "dur": 0.5},
+		{"kind": "boom", "count": 7, "over": 0.9, "scale": 0.4},
+		{"kind": "shake", "amp": 14.0, "dur": 0.6},
+	],
+	"fx_seal_firebolt": [
+		{"kind": "bolt", "color": Color(1.0, 0.55, 0.1), "count": 1, "over": 0.0, "boom": true},
+	],
+	"fx_seal_burning_hands": [
+		{"kind": "line_boom", "from": Vector2(200, 540), "to": Vector2(1500, 300), "count": 5, "over": 0.7, "scale": 0.25},
+		{"kind": "line_boom", "from": Vector2(200, 540), "to": Vector2(1600, 540), "count": 5, "over": 0.7, "scale": 0.25},
+		{"kind": "line_boom", "from": Vector2(200, 540), "to": Vector2(1500, 780), "count": 5, "over": 0.7, "scale": 0.25},
+	],
+
+	# ---- War-Wagon ----
+	"fx_warwagon_road_kill": [
+		{"kind": "shake", "amp": 18.0, "dur": 0.9},
+		{"kind": "line_boom", "from": Vector2(100, 820), "to": Vector2(1820, 820), "count": 9, "over": 1.0, "scale": 0.3},
+	],
+	"fx_warwagon_repulse": [
+		{"kind": "ring", "color": Color(0.6, 0.8, 1.0, 0.9), "dur": 0.8, "radius": 1000.0},
+		{"at": 0.25, "kind": "ring", "color": Color(0.6, 0.8, 1.0, 0.7), "dur": 0.8, "radius": 1000.0},
+		{"kind": "shake", "amp": 10.0, "dur": 0.5},
+	],
+	"fx_warwagon_thunder_thrower": [
+		{"kind": "flash", "color": Color(0.85, 0.9, 1.0, 0.9), "dur": 0.2},
+		{"at": 0.25, "kind": "flash", "color": Color(0.85, 0.9, 1.0, 0.9), "dur": 0.3},
+		{"at": 0.3, "kind": "bolt", "color": Color(0.8, 0.9, 1.0), "count": 3, "over": 0.5, "boom": true},
+		{"kind": "shake", "amp": 12.0, "dur": 0.8},
+	],
+
+	# ---- Vinnarock ----
+	"fx_vinnarock_fire_burst": [
+		{"kind": "flash", "color": Color(1.0, 0.2, 0.05, 0.6), "dur": 0.7},
+		{"kind": "boom", "count": 12, "over": 1.2, "scale": 0.45},
+		{"kind": "shake", "amp": 20.0, "dur": 1.0},
+	],
+	"fx_vinnarock_flamestride": [
+		{"kind": "flash", "color": Color(1.0, 0.45, 0.1, 0.35), "dur": 1.4},
+		{"kind": "line_boom", "from": Vector2(150, 700), "to": Vector2(1770, 700), "count": 12, "over": 1.6, "scale": 0.35},
+		{"kind": "shake", "amp": 8.0, "dur": 1.6},
+	],
+
+	# ---- Spells ----
+	"spell_paladin_divine_smite": [
+		{"kind": "flash", "color": Color(1.0, 0.85, 0.3, 0.8), "dur": 0.6},
+		{"kind": "ring", "color": Color(1.0, 0.85, 0.3, 0.9), "dur": 0.8, "radius": 700.0},
+		{"kind": "boom", "count": 1, "over": 0.0, "scale": 0.7, "area": Rect2(860, 440, 200, 200)},
+		{"kind": "shake", "amp": 10.0, "dur": 0.4},
+	],
+	"spell_wizard_scorching_ray": [
+		{"kind": "bolt", "color": Color(1.0, 0.55, 0.1), "count": 3, "over": 0.5, "boom": true},
+	],
+	"spell_cleric_guiding_bolt": [
+		{"kind": "bolt", "color": Color(1.0, 1.0, 0.7), "count": 1, "over": 0.0, "boom": true},
+		{"at": 0.35, "kind": "flash", "color": Color(1.0, 1.0, 0.7, 0.5), "dur": 0.5},
+	],
+	"spell_rogue_sneak_attack": [
+		{"kind": "slash", "color": Color(1.0, 1.0, 1.0)},
+		{"kind": "shake", "amp": 6.0, "dur": 0.25},
+	],
+	"spell_fighter_action_surge": [
+		{"kind": "flash", "color": Color(0.3, 0.6, 1.0, 0.35), "dur": 0.8},
+		{"kind": "ring", "color": Color(0.3, 0.6, 1.0, 0.9), "dur": 0.6, "radius": 800.0},
+		{"at": 0.2, "kind": "ring", "color": Color(0.3, 0.6, 1.0, 0.7), "dur": 0.6, "radius": 800.0},
+	],
+	"spell_ranger_hunters_mark": [
+		{"kind": "ring", "color": Color(1.0, 0.2, 0.2, 0.9), "dur": 0.5, "radius": 180.0, "pos": Vector2(960, 540)},
+		{"at": 0.3, "kind": "ring", "color": Color(1.0, 0.2, 0.2, 0.9), "dur": 0.5, "radius": 180.0, "pos": Vector2(960, 540)},
+		{"at": 0.6, "kind": "ring", "color": Color(1.0, 0.2, 0.2, 0.9), "dur": 0.5, "radius": 180.0, "pos": Vector2(960, 540)},
+	],
+	"spell_barbarian_rage": [
+		{"kind": "flash", "color": Color(0.9, 0.05, 0.05, 0.55), "dur": 1.6},
+		{"kind": "shake", "amp": 16.0, "dur": 1.2},
+	],
+	"spell_druid_thunderwave": [
+		{"kind": "flash", "color": Color(0.9, 0.95, 1.0, 0.4), "dur": 0.4},
+		{"kind": "ring", "color": Color(0.7, 0.85, 1.0, 0.9), "dur": 0.7, "radius": 1100.0},
+		{"kind": "shake", "amp": 22.0, "dur": 0.6},
+	],
+	"spell_bard_dissonant_whispers": [
+		{"kind": "ring", "color": Color(0.7, 0.3, 0.9, 0.9), "dur": 0.7, "radius": 260.0, "random": true},
+		{"at": 0.25, "kind": "ring", "color": Color(0.7, 0.3, 0.9, 0.9), "dur": 0.7, "radius": 260.0, "random": true},
+		{"at": 0.5, "kind": "ring", "color": Color(0.7, 0.3, 0.9, 0.9), "dur": 0.7, "radius": 260.0, "random": true},
+		{"kind": "shake", "amp": 4.0, "dur": 0.8},
+	],
+	"spell_warlock_hex": [
+		{"kind": "flash", "color": Color(0.35, 0.0, 0.5, 0.55), "dur": 1.2},
+		{"kind": "ring", "color": Color(0.6, 0.2, 0.8, 0.9), "dur": 1.0, "radius": 600.0},
+	],
+	"spell_monk_flurry_of_blows": [
+		{"kind": "boom", "count": 9, "over": 0.8, "scale": 0.15, "area": Rect2(560, 300, 800, 480)},
+		{"kind": "slash", "color": Color(1.0, 1.0, 1.0)},
+		{"at": 0.2, "kind": "slash", "color": Color(1.0, 1.0, 1.0)},
+		{"at": 0.4, "kind": "slash", "color": Color(1.0, 1.0, 1.0)},
+		{"kind": "shake", "amp": 5.0, "dur": 0.8},
+	],
+}
+
+class Ring extends Node2D:
+	var color := Color.WHITE
+	var radius := 0.0
+	func set_radius(r: float) -> void:
+		radius = r
+		queue_redraw()
+	func _draw() -> void:
+		draw_arc(Vector2.ZERO, radius, 0.0, TAU, 96, color, 10.0, true)
+
+func setup(p_world: Node2D, p_overlay: CanvasLayer) -> void:
+	world = p_world
+	overlay = p_overlay
+	for i in 4:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_sfx.append(p)
+
+func play(card_id: String) -> void:
+	play_sfx(card_id)
+	var recipe_id: String = aliases.get(card_id, card_id)
+	if not recipes.has(recipe_id):
+		push_warning("No effect recipe for " + card_id)
+		return
+	for step in recipes[recipe_id]:
+		var delay: float = step.get("at", 0.0)
+		if delay <= 0.0:
+			_run_step(step)
+		else:
+			get_tree().create_timer(delay).timeout.connect(_run_step.bind(step))
+
+# Drop res://assets/sfx/<card_id>.wav and it plays automatically.
+func play_sfx(card_id: String) -> void:
+	var path := "res://assets/sfx/%s.wav" % card_id
+	if not ResourceLoader.exists(path):
+		return
+	var p := _sfx[_sfx_next]
+	_sfx_next = (_sfx_next + 1) % _sfx.size()
+	p.stream = load(path)
+	p.play()
+
+func _run_step(step: Dictionary) -> void:
+	match step["kind"]:
+		"flash":
+			_flash(step.get("color", Color.WHITE), step.get("dur", 0.5))
+		"shake":
+			_shake(step.get("amp", 10.0), step.get("dur", 0.5))
+		"ring":
+			_ring(step)
+		"boom":
+			_boom_burst(step)
+		"line_boom":
+			_line_boom(step)
+		"bolt":
+			_bolt(step)
+		"slash":
+			_slash(step)
+
+func _random_point(margin: float) -> Vector2:
+	return Vector2(randf_range(margin, SCREEN.x - margin), randf_range(margin, SCREEN.y - margin))
+
+func _flash(color: Color, dur: float) -> void:
+	var rect := ColorRect.new()
+	rect.color = color
+	rect.size = SCREEN
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(rect)
+	var tw := create_tween()
+	tw.tween_property(rect, "modulate:a", 0.0, dur).from(1.0)
+	tw.tween_callback(rect.queue_free)
+
+func _shake(amp: float, dur: float) -> void:
+	var tw := create_tween()
+	var steps := int(dur / 0.03)
+	for i in steps:
+		var strength := amp * (1.0 - float(i) / steps)
+		tw.tween_property(world, "position", Vector2(randf_range(-strength, strength), randf_range(-strength, strength)), 0.03)
+	tw.tween_property(world, "position", Vector2.ZERO, 0.03)
+
+func _ring(step: Dictionary) -> void:
+	var ring := Ring.new()
+	ring.color = step.get("color", Color.WHITE)
+	ring.position = _random_point(200.0) if step.get("random", false) else step.get("pos", SCREEN * 0.5)
+	world.add_child(ring)
+	var max_r: float = step.get("radius", 600.0)
+	var dur: float = step.get("dur", 0.8)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_method(ring.set_radius, 20.0, max_r, dur)
+	tw.tween_property(ring, "modulate:a", 0.0, dur).from(1.0)
+	tw.chain().tween_callback(ring.queue_free)
+
+func _spawn_boom(pos: Vector2, scale_f: float) -> void:
+	var e := EXPLOSION_SCENE.instantiate()
+	e.position = pos
+	e.scale = Vector2.ONE * scale_f
+	world.add_child(e)
+
+func _spawn_boom_later(delay: float, pos: Vector2, scale_f: float) -> void:
+	if delay <= 0.0:
+		_spawn_boom(pos, scale_f)
+	else:
+		get_tree().create_timer(delay).timeout.connect(_spawn_boom.bind(pos, scale_f))
+
+func _boom_burst(step: Dictionary) -> void:
+	var count: int = step.get("count", 6)
+	var over: float = step.get("over", 1.0)
+	var area: Rect2 = step.get("area", Rect2(150, 150, SCREEN.x - 300, SCREEN.y - 300))
+	for i in count:
+		var pos := Vector2(randf_range(area.position.x, area.end.x), randf_range(area.position.y, area.end.y))
+		_spawn_boom_later(randf_range(0.0, over), pos, step.get("scale", 0.3))
+
+func _line_boom(step: Dictionary) -> void:
+	var from: Vector2 = step["from"]
+	var to: Vector2 = step["to"]
+	var count: int = step.get("count", 6)
+	var over: float = step.get("over", 1.0)
+	for i in count:
+		var t := float(i) / max(count - 1, 1)
+		var pos := from.lerp(to, t) + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0))
+		_spawn_boom_later(over * t, pos, step.get("scale", 0.3))
+
+func _bolt(step: Dictionary) -> void:
+	var count: int = step.get("count", 1)
+	var over: float = step.get("over", 0.0)
+	for i in count:
+		var delay := over * float(i) / max(count, 1)
+		get_tree().create_timer(delay).timeout.connect(_launch_bolt.bind(step))
+
+func _launch_bolt(step: Dictionary) -> void:
+	var target := _random_point(250.0)
+	var start := Vector2(-60.0, randf_range(100.0, SCREEN.y - 100.0))
+	var dir := (target - start).normalized()
+	var streak := Line2D.new()
+	streak.width = 14.0
+	streak.default_color = step.get("color", Color.WHITE)
+	streak.add_point(Vector2.ZERO)
+	streak.add_point(-dir * 120.0)
+	streak.position = start
+	world.add_child(streak)
+	var tw := create_tween()
+	tw.tween_property(streak, "position", target, 0.35).set_ease(Tween.EASE_IN)
+	tw.tween_callback(streak.queue_free)
+	if step.get("boom", false):
+		tw.tween_callback(_spawn_boom.bind(target, 0.35))
+
+func _slash(step: Dictionary) -> void:
+	var center := _random_point(300.0)
+	var half := Vector2.RIGHT.rotated(randf_range(-0.9, 0.9)) * 320.0
+	var line := Line2D.new()
+	line.width = 10.0
+	line.default_color = step.get("color", Color.WHITE)
+	line.add_point(center - half)
+	line.add_point(center + half)
+	world.add_child(line)
+	var tw := create_tween()
+	tw.tween_property(line, "modulate:a", 0.0, 0.25).from(1.0)
+	tw.tween_callback(line.queue_free)
