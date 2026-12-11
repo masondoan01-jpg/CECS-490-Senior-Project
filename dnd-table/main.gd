@@ -1,7 +1,7 @@
 extends Node2D
 
 const SCREEN := Vector2(1920, 1080)
-const ENEMY_HIDE_ON_REMOVE := true   # false = enemy panel stays until another card replaces it
+const ENEMY_HIDE_ON_REMOVE := false   # false = enemy panel stays until another card replaces it
 
 # Placeholder art for now. Swap these paths when you have the real maps.
 const MAP_FILES := {
@@ -19,8 +19,13 @@ var slots: Array = []
 var slot_tweens := {}
 var toast: Label
 var learn_label: Label
+var status_label: Label
 var learn_mode := false
 var learn_index := 0
+
+var down_readers := {}   # reader_id -> true while offline
+var mux_down := false
+var link_lost := false
 
 func _ready() -> void:
 	Engine.max_fps = 60
@@ -52,10 +57,17 @@ func _ready() -> void:
 
 	EventListener.tag_scanned.connect(_on_tag_scanned)
 	EventListener.tag_removed.connect(_on_tag_removed)
+	EventListener.reader_status.connect(_on_reader_status)
+	EventListener.mux_status.connect(_on_mux_status)
+	EventListener.link_changed.connect(_on_link_changed)
+
+	# If the reader board never talks to us, say so after 10 seconds
+	get_tree().create_timer(10.0).timeout.connect(_check_initial_link)
 
 # ---------- tag handling ----------
 
 func _on_tag_scanned(reader_id: int, uid: String) -> void:
+	print("Reader %d scanned %s" % [reader_id, uid])
 	if learn_mode:
 		_learn_assign(uid)
 		return
@@ -73,9 +85,47 @@ func _on_tag_scanned(reader_id: int, uid: String) -> void:
 			fx.play(card_id)
 
 func _on_tag_removed(reader_id: int) -> void:
+	# Maps, spells, effects and enemies all stay active until a new card replaces them.
+	# Flip ENEMY_HIDE_ON_REMOVE to true if enemy panels should hide on removal.
 	if learn_mode or not ENEMY_HIDE_ON_REMOVE:
 		return
 	_fade_slot(clampi(reader_id - 1, 0, slots.size() - 1), 0.0, 0.3)
+
+# ---------- hardware status warnings ----------
+
+func _on_reader_status(reader_id: int, is_up: bool) -> void:
+	if is_up:
+		down_readers.erase(reader_id)
+	else:
+		down_readers[reader_id] = true
+	_refresh_status()
+
+func _on_mux_status(is_up: bool) -> void:
+	mux_down = not is_up
+	_refresh_status()
+
+func _on_link_changed(is_alive: bool) -> void:
+	link_lost = not is_alive
+	_refresh_status()
+
+func _check_initial_link() -> void:
+	if not EventListener.link_alive:
+		link_lost = true
+		_refresh_status()
+
+func _refresh_status() -> void:
+	var lines: Array[String] = []
+	if link_lost:
+		lines.append("Reader board not responding")
+	else:
+		if mux_down:
+			lines.append("Reader multiplexer offline")
+		var ids := down_readers.keys()
+		ids.sort()
+		for id in ids:
+			lines.append("Reader %d offline" % id)
+	status_label.text = "\n".join(lines)
+	status_label.visible = not lines.is_empty()
 
 # ---------- maps and music ----------
 
@@ -168,6 +218,11 @@ func _build_labels() -> void:
 	toast.modulate.a = 0.0
 	learn_label = _make_label(Vector2(40, 90), 34)
 	learn_label.visible = false
+	status_label = _make_label(Vector2(1380, 30), 26)
+	status_label.size = Vector2(500, 0)
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	status_label.modulate = Color(1.0, 0.4, 0.3)
+	status_label.visible = false
 
 func _make_label(pos: Vector2, font_size: int) -> Label:
 	var l := Label.new()
