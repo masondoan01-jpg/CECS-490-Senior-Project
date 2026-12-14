@@ -6,7 +6,6 @@ extends Node2D
 const FxData := preload("res://fx_data.gd")
 
 const SCREEN := Vector2(1920, 1080)
-const EXPLOSION_SCENE := preload("res://explosion.tscn")
 
 # ---- Sprite sheet settings ----
 const FRAME_SIZE := Vector2(192, 108)   # one frame of the sheet
@@ -378,11 +377,17 @@ func _ring(step: Dictionary) -> void:
 	tw.tween_property(ring, "modulate:a", 0.0, dur).from(1.0)
 	tw.chain().tween_callback(ring.queue_free)
 
+# Placeholder "boom": a quick orange ring pop (no explosion sprite needed).
 func _spawn_boom(pos: Vector2, scale_f: float) -> void:
-	var e := EXPLOSION_SCENE.instantiate()
-	e.position = pos
-	e.scale = Vector2.ONE * scale_f
-	world.add_child(e)
+	var ring := Ring.new()
+	ring.color = Color(1.0, 0.6, 0.15, 0.95)
+	ring.position = pos
+	world.add_child(ring)
+	var max_r := 420.0 * scale_f
+	var tw := create_tween().set_parallel(true)
+	tw.tween_method(ring.set_radius, 10.0, max_r, 0.4)
+	tw.tween_property(ring, "modulate:a", 0.0, 0.4).from(1.0)
+	tw.chain().tween_callback(ring.queue_free)
 
 func _spawn_boom_later(delay: float, pos: Vector2, scale_f: float) -> void:
 	if delay <= 0.0:
