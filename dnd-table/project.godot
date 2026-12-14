@@ -18,6 +18,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 EventListener="*uid://bkqbbk1ktxcr0"
+CardDB="*res://card_db.gd"
 
 [display]
 
