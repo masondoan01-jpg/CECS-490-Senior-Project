@@ -409,7 +409,7 @@ func _line_boom(step: Dictionary) -> void:
 	var count: int = step.get("count", 6)
 	var over: float = step.get("over", 1.0)
 	for i in count:
-		var t := float(i) / max(count - 1, 1)
+		var t := float(i) / maxi(count - 1, 1)
 		var pos := from.lerp(to, t) + Vector2(randf_range(-30.0, 30.0), randf_range(-30.0, 30.0))
 		_spawn_boom_later(over * t, pos, step.get("scale", 0.3))
 
@@ -417,7 +417,7 @@ func _bolt(step: Dictionary) -> void:
 	var count: int = step.get("count", 1)
 	var over: float = step.get("over", 0.0)
 	for i in count:
-		var delay := over * float(i) / max(count, 1)
+		var delay := over * float(i) / maxi(count, 1)
 		get_tree().create_timer(delay).timeout.connect(_launch_bolt.bind(step))
 
 func _launch_bolt(step: Dictionary) -> void:
