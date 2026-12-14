@@ -3,10 +3,10 @@ extends Node2D
 const SCREEN := Vector2(1920, 1080)
 const ENEMY_HIDE_ON_REMOVE := false   # false = enemy panel stays until another card replaces it
 
-# Placeholder art for now. Swap these paths when you have the real maps.
+# Map card -> image file. The left side must match the card IDs in card_db.gd.
 const MAP_FILES := {
-	"map_long_winding_path": "res://assets/Riverside.jpg",
-	"map_boss_arena": "res://assets/Desert.jpg",
+	"map_long_winding_path": "res://assets/maps/map2.jpg",
+	"map_boss_arena": "res://assets/maps/map1.jpg",
 }
 
 var world: Node2D
@@ -143,7 +143,7 @@ func _show_map(card_id: String) -> void:
 
 # Drop res://assets/music/<map card id>.ogg and it loops when that map loads.
 func _play_music(card_id: String) -> void:
-	var path := "res://assets/music/%s.ogg" % card_id
+	var path: String = "res://assets/music/%s.ogg" % card_id
 	if not ResourceLoader.exists(path):
 		return
 	var stream: AudioStream = load(path)
@@ -273,7 +273,7 @@ func _learn_step(delta: int) -> void:
 func _update_learn_label() -> void:
 	var ids := CardDB.cards.keys()
 	var id: String = ids[learn_index]
-	var note := "   (already set, scan to replace)" if CardDB.uid_for_card(id) != "" else ""
+	var note: String = "   (already set, scan to replace)" if CardDB.uid_for_card(id) != "" else ""
 	learn_label.text = "LEARN MODE  (%d/%d)\nScan the card for:  %s%s\n[Right] skip   [Left] back   [F1 or Esc] exit" % [
 		learn_index + 1, ids.size(), CardDB.label(id), note]
 
