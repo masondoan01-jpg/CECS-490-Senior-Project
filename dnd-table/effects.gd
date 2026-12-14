@@ -1,14 +1,34 @@
 extends Node2D
-## Procedural effect recipes. main.gd calls setup() once, then play(card_id).
-## A recipe is a list of steps. "at" is the delay in seconds before a step runs.
+## Effects. main.gd calls setup() once, then play(card_id).
+## Cards listed in fx_data.gd play a sprite sheet animation plus a rotated rules text panel.
+## Any other card falls back to the procedural recipes below.
+
+const FxData := preload("res://fx_data.gd")
 
 const SCREEN := Vector2(1920, 1080)
 const EXPLOSION_SCENE := preload("res://explosion.tscn")
+
+# ---- Sprite sheet settings ----
+const FRAME_SIZE := Vector2(192, 108)   # one frame of the sheet
+const SHEET_COLUMNS := 6
+const SHEET_ROWS := 6
+const SHEET_FPS := 30.0
+
+# ---- Card text settings ----
+const SHOW_CARD_TEXT := true            # false = animation only
+const DM_AT_LEFT := true                # false = DM at the right short edge, everything rotates 180
+const TEXT_TOTAL_SEC := 5.0             # how long the text stays up
+const TEXT_FADE_IN_SEC := 0.25
+const TEXT_FADE_OUT_SEC := 0.4
+const FONT_PATH := "res://assets/fonts/pixel.ttf"   # optional, used only if the file exists
 
 var world: Node2D
 var overlay: CanvasLayer
 var _sfx: Array[AudioStreamPlayer] = []
 var _sfx_next := 0
+var _text_root: Control
+var _text_tween: Tween
+var _debug_index := 0
 
 var aliases := {
 	"spell_sorcerer_scorching_ray": "spell_wizard_scorching_ray",
@@ -68,7 +88,7 @@ var recipes := {
 		{"kind": "shake", "amp": 8.0, "dur": 1.6},
 	],
 
-	# ---- Spells ----
+	# ---- Spells (placeholders, used only if a sprite sheet is missing) ----
 	"spell_paladin_divine_smite": [
 		{"kind": "flash", "color": Color(1.0, 0.85, 0.3, 0.8), "dur": 0.6},
 		{"kind": "ring", "color": Color(1.0, 0.85, 0.3, 0.9), "dur": 0.8, "radius": 700.0},
@@ -143,6 +163,8 @@ func setup(p_world: Node2D, p_overlay: CanvasLayer) -> void:
 
 func play(card_id: String) -> void:
 	play_sfx(card_id)
+	if FxData.DATA.has(card_id) and _play_sheet(card_id):
+		return
 	var recipe_id: String = aliases.get(card_id, card_id)
 	if not recipes.has(recipe_id):
 		push_warning("No effect recipe for " + card_id)
@@ -163,6 +185,148 @@ func play_sfx(card_id: String) -> void:
 	_sfx_next = (_sfx_next + 1) % _sfx.size()
 	p.stream = load(path)
 	p.play()
+
+# F2 previews every sprite sheet card in order, no NFC card needed.
+func _unhandled_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo or key.keycode != KEY_F2:
+		return
+	var ids := FxData.DATA.keys()
+	play(ids[_debug_index % ids.size()])
+	_debug_index += 1
+
+# ---------- sprite sheet playback ----------
+
+func _play_sheet(card_id: String) -> bool:
+	var d: Dictionary = FxData.DATA[card_id]
+	var path: String = d["sheet"]
+	if not ResourceLoader.exists(path):
+		push_warning("Sprite sheet missing: " + path)
+		return false
+
+	var sprite := Sprite2D.new()
+	sprite.texture = load(path)
+	sprite.hframes = SHEET_COLUMNS
+	sprite.vframes = SHEET_ROWS
+	sprite.frame = 0
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	sprite.material = mat
+	sprite.position = SCREEN * 0.5
+	sprite.scale = SCREEN / FRAME_SIZE
+	if not DM_AT_LEFT:
+		sprite.rotation = PI
+	overlay.add_child(sprite)
+
+	var frames: int = d.get("frames", 36)
+	var speed: float = d.get("speed", 1.0)
+	var dur := float(frames) / (SHEET_FPS * speed)
+	var tw := create_tween()
+	tw.tween_method(_set_sheet_frame.bind(sprite, frames), 0.0, float(frames), dur)
+	tw.tween_callback(sprite.queue_free)
+
+	if SHOW_CARD_TEXT:
+		_show_card_text(d, speed)
+	return true
+
+func _set_sheet_frame(t: float, sprite: Sprite2D, frames: int) -> void:
+	if is_instance_valid(sprite):
+		sprite.frame = mini(int(t), frames - 1)
+
+# ---------- rotated card text ----------
+
+func _clear_text() -> void:
+	if _text_tween != null and _text_tween.is_valid():
+		_text_tween.kill()
+	if is_instance_valid(_text_root):
+		_text_root.queue_free()
+
+func _card_label(text: String, font_size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_constant_override("outline_size", 10)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	if ResourceLoader.exists(FONT_PATH):
+		l.add_theme_font_override("font", load(FONT_PATH))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _show_card_text(d: Dictionary, speed: float) -> void:
+	_clear_text()
+
+	# Layout is designed upright (1080 wide, 1920 tall), then the whole root is rotated.
+	# Rotated 90 degrees clockwise: upright top = screen right, upright bottom = screen left (DM side).
+	var root := Control.new()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.size = Vector2(SCREEN.y, SCREEN.x)
+	if DM_AT_LEFT:
+		root.rotation = PI / 2.0
+		root.position = Vector2(SCREEN.x, 0.0)
+	else:
+		root.rotation = -PI / 2.0
+		root.position = Vector2(0.0, SCREEN.y)
+	overlay.add_child(root)
+	_text_root = root
+
+	var col := VBoxContainer.new()
+	col.position = Vector2(50.0, 130.0)
+	col.size = Vector2(980.0, 1735.0)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(col)
+
+	var title_text: String = d["title"]
+	var title_size := 110 if title_text.length() <= 13 else 80
+	var title := _card_label(title_text, title_size, d["c_title"])
+	var subtitle := _card_label(d["subtitle"], 52, Color(1.0, 0.96, 0.8))
+	col.add_child(title)
+	col.add_child(subtitle)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(spacer)
+
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.05, 0.12, 0.92)
+	sb.border_color = d["c_border"]
+	sb.set_border_width_all(8)
+	sb.set_content_margin_all(36)
+	var accent: Color = d["c_accent"]
+	sb.shadow_color = Color(accent.r, accent.g, accent.b, 0.6)
+	sb.shadow_size = 14
+	panel.add_theme_stylebox_override("panel", sb)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 20)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inner.add_child(_card_label(d["stat"], 64, d["c_stat"]))
+	inner.add_child(_card_label(d["desc"], 44, Color(0.95, 0.95, 1.0)))
+	panel.add_child(inner)
+	col.add_child(panel)
+
+	title.modulate.a = 0.0
+	subtitle.modulate.a = 0.0
+	panel.modulate.a = 0.0
+
+	# Start times are frame numbers at 30 fps, scaled by the card's speed.
+	var sec_per_frame := 1.0 / (SHEET_FPS * speed)
+	var starts: Dictionary = d["text_start"]
+	var tw := create_tween()
+	_text_tween = tw
+	tw.set_parallel(true)
+	tw.tween_property(title, "modulate:a", 1.0, TEXT_FADE_IN_SEC).set_delay(starts["title"] * sec_per_frame)
+	tw.tween_property(subtitle, "modulate:a", 1.0, TEXT_FADE_IN_SEC).set_delay(starts["subtitle"] * sec_per_frame)
+	tw.tween_property(panel, "modulate:a", 1.0, TEXT_FADE_IN_SEC).set_delay(starts["panel"] * sec_per_frame)
+	tw.tween_property(root, "modulate:a", 0.0, TEXT_FADE_OUT_SEC).set_delay(TEXT_TOTAL_SEC - TEXT_FADE_OUT_SEC)
+	tw.chain().tween_callback(root.queue_free)
+
+# ---------- procedural effects (fallback) ----------
 
 func _run_step(step: Dictionary) -> void:
 	match step["kind"]:
