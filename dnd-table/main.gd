@@ -1,7 +1,7 @@
 extends Node2D
 
 const SCREEN := Vector2(1920, 1080)
-const ENEMY_HIDE_ON_REMOVE := false   # false = enemy panel stays until another card replaces it
+const MAP_ROTATION := PI / 2.0   # 90 degrees clockwise. Use -PI / 2.0 if it turns the wrong way.
 
 # Map card -> image file. The left side must match the card IDs in card_db.gd.
 const MAP_FILES := {
@@ -11,12 +11,13 @@ const MAP_FILES := {
 
 var world: Node2D
 var map_sprite: Sprite2D
+var current_map := ""
+var current_track := ""        # path of the music file now playing
+var music_tween: Tween
 var fx
 var overlay: CanvasLayer
 var ui: CanvasLayer
 var music: AudioStreamPlayer
-var slots: Array = []
-var slot_tweens := {}
 var toast: Label
 var learn_label: Label
 var status_label: Label
@@ -51,12 +52,10 @@ func _ready() -> void:
 	add_child(music)
 
 	fx.setup(world, overlay)
-	_build_slots()
 	_build_labels()
 	_show_map("map_long_winding_path")
 
 	EventListener.tag_scanned.connect(_on_tag_scanned)
-	EventListener.tag_removed.connect(_on_tag_removed)
 	EventListener.reader_status.connect(_on_reader_status)
 	EventListener.mux_status.connect(_on_mux_status)
 	EventListener.link_changed.connect(_on_link_changed)
@@ -80,16 +79,9 @@ func _on_tag_scanned(reader_id: int, uid: String) -> void:
 		"map":
 			_show_map(card_id)
 		"enemy":
-			_show_enemy(reader_id, card_id, card)
+			fx.play_sfx(card_id)   # summoning sound: res://assets/sfx/<enemy card id>.wav
 		"effect", "spell":
 			fx.play(card_id)
-
-func _on_tag_removed(reader_id: int) -> void:
-	# Maps, spells, effects and enemies all stay active until a new card replaces them.
-	# Flip ENEMY_HIDE_ON_REMOVE to true if enemy panels should hide on removal.
-	if learn_mode or not ENEMY_HIDE_ON_REMOVE:
-		return
-	_fade_slot(clampi(reader_id - 1, 0, slots.size() - 1), 0.0, 0.3)
 
 # ---------- hardware status warnings ----------
 
@@ -134,82 +126,72 @@ func _show_map(card_id: String) -> void:
 	if path == "" or not ResourceLoader.exists(path):
 		push_warning("Map image missing for %s (%s)" % [card_id, path])
 		return
+	if card_id == current_map:
+		return
+	if current_map == "":
+		_apply_map(card_id)   # first map at startup, no transition
+	else:
+		fx.play_map_transition(_apply_map.bind(card_id))
+
+func _apply_map(card_id: String) -> void:
+	var path: String = MAP_FILES[card_id]
 	var tex: Texture2D = load(path)
 	var size := tex.get_size()
+	current_map = card_id
 	map_sprite.texture = tex
-	map_sprite.position = Vector2.ZERO
-	map_sprite.scale = Vector2(SCREEN.x / size.x, SCREEN.y / size.y)
+	map_sprite.centered = true
+	map_sprite.rotation = MAP_ROTATION
+	map_sprite.position = SCREEN * 0.5
+	# After a 90 degree turn, the image width runs along the screen height and the height along the screen width.
+	map_sprite.scale = Vector2(SCREEN.y / size.x, SCREEN.x / size.y)
 	_play_music(card_id)
 
-# Drop res://assets/music/<map card id>.ogg and it loops when that map loads.
+# Music files: res://assets/music/<map card id>.ogg for each map,
+# Formats tried: ogg, mp3, wav.
+const MUSIC_EXTS := ["ogg", "mp3", "wav"]
+
+func _find_music(base: String) -> String:
+	for ext in MUSIC_EXTS:
+		var path: String = "res://assets/music/%s.%s" % [base, ext]
+		if ResourceLoader.exists(path):
+			return path
+	return ""
+
+# Map music, played when a map card is placed.
 func _play_music(card_id: String) -> void:
-	var path: String = "res://assets/music/%s.ogg" % card_id
-	if not ResourceLoader.exists(path):
+	var path := _find_music(card_id)
+	if path == "":
+		_stop_music()
+	else:
+		_switch_track(path)
+
+func _stop_music() -> void:
+	current_track = ""
+	if music_tween != null and music_tween.is_valid():
+		music_tween.kill()
+	music.stop()
+	music.volume_db = 0.0
+
+# Quick fade out, change track, fade back in. Does nothing if that track is already playing.
+func _switch_track(path: String) -> void:
+	if path == current_track and music.playing:
 		return
+	current_track = path
+	if music_tween != null and music_tween.is_valid():
+		music_tween.kill()
+	music_tween = create_tween()
+	if music.playing:
+		music_tween.tween_property(music, "volume_db", -40.0, 0.4)
+	music_tween.tween_callback(_start_track.bind(path))
+	music_tween.tween_property(music, "volume_db", 0.0, 0.6)
+
+func _start_track(path: String) -> void:
 	var stream: AudioStream = load(path)
 	if "loop" in stream:
 		stream.loop = true
 	music.stream = stream
+	music.volume_db = -40.0
 	music.play()
-
-# ---------- enemy panels (one slot per reader) ----------
-
-func _build_slots() -> void:
-	var row := HBoxContainer.new()
-	row.position = Vector2(40, 780)
-	row.size = Vector2(1840, 260)
-	row.add_theme_constant_override("separation", 20)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(row)
-	for i in 4:
-		var panel := PanelContainer.new()
-		panel.custom_minimum_size = Vector2(440, 240)
-		panel.modulate.a = 0.0
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.04, 0.04, 0.88)
-		sb.border_color = Color(0.85, 0.65, 0.3)
-		sb.set_border_width_all(3)
-		sb.set_corner_radius_all(14)
-		sb.set_content_margin_all(16)
-		panel.add_theme_stylebox_override("panel", sb)
-
-		var box := VBoxContainer.new()
-		box.name = "Box"
-		var name_label := Label.new()
-		name_label.name = "Name"
-		name_label.add_theme_font_size_override("font_size", 34)
-		var role_label := Label.new()
-		role_label.name = "Role"
-		role_label.add_theme_font_size_override("font_size", 22)
-		role_label.modulate = Color(0.9, 0.7, 0.4)
-		var info_label := Label.new()
-		info_label.name = "Info"
-		info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info_label.custom_minimum_size = Vector2(400, 0)
-		box.add_child(name_label)
-		box.add_child(role_label)
-		box.add_child(info_label)
-		panel.add_child(box)
-		row.add_child(panel)
-		slots.append(panel)
-
-func _show_enemy(reader_id: int, card_id: String, card: Dictionary) -> void:
-	var idx := clampi(reader_id - 1, 0, slots.size() - 1)
-	var panel: PanelContainer = slots[idx]
-	(panel.get_node("Box/Name") as Label).text = card["name"]
-	(panel.get_node("Box/Role") as Label).text = card.get("role", "")
-	(panel.get_node("Box/Info") as Label).text = card.get("info", "")
-	_fade_slot(idx, 1.0, 0.35)
-	fx.play_sfx(card_id)
-	if card.get("boss", false):
-		fx.play("boss_intro")
-
-func _fade_slot(idx: int, target: float, dur: float) -> void:
-	if slot_tweens.has(idx):
-		slot_tweens[idx].kill()
-	var tw := create_tween()
-	tw.tween_property(slots[idx], "modulate:a", target, dur)
-	slot_tweens[idx] = tw
 
 # ---------- labels ----------
 
@@ -249,6 +231,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	match key.keycode:
 		KEY_F1:
 			_set_learn_mode(not learn_mode)
+		KEY_F3:
+			# Test key: swap between the two maps to preview the transition.
+			_show_map("map_boss_arena" if current_map == "map_long_winding_path" else "map_long_winding_path")
 		KEY_ESCAPE:
 			if learn_mode:
 				_set_learn_mode(false)

@@ -3,7 +3,7 @@ extends Node
 const SAVE_PATH := "user://uid_map.json"
 
 # type: "map" | "enemy" | "effect" | "spell"
-# For enemies, fill in "info" (HP, AC, abilities, whatever you want shown).
+# Enemy cards only play their summoning sound: res://assets/sfx/<enemy card id>.wav
 var cards := {
 	# Maps
 	"map_long_winding_path": {"type": "map", "name": "The Long and Winding Path"},
@@ -29,6 +29,17 @@ var cards := {
 	"fx_warwagon_thunder_thrower": {"type": "effect", "name": "War-Wagon: Thunder Thrower"},
 	"fx_vinnarock_fire_burst": {"type": "effect", "name": "Vinnarock: Fire Burst"},
 	"fx_vinnarock_flamestride": {"type": "effect", "name": "Vinnarock: Flamestride"},
+	"fx_vinnarock_flamethrower": {"type": "effect", "name": "Vinnarock: Flamethrower"},
+	"fx_vinnarock_fire_swipe": {"type": "effect", "name": "Vinnarock: Fire Swipe"},
+	"fx_rip_give_em_the_boot": {"type": "effect", "name": "Rip Screwfoot: Giv'em the Boot"},
+	"fx_harpy_luring_song": {"type": "effect", "name": "Harpy Sisters: Luring Song"},
+	"fx_spider_web": {"type": "effect", "name": "Giant Spider: Web"},
+	"fx_roc_swoop": {"type": "effect", "name": "Juvenile Roc: Swoop"},
+	"fx_worg_bite": {"type": "effect", "name": "Worgs: Bite"},
+
+	# Game-flow cards
+	"generic_enemy_defeated": {"type": "effect", "name": "Generic: Enemy Defeated"},
+	"generic_victory": {"type": "effect", "name": "Generic: Victory"},
 
 	# Spell cards, one per class
 	"spell_paladin_divine_smite": {"type": "spell", "name": "Paladin: Divine Smite"},

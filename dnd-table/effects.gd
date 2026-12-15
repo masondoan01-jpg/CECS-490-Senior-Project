@@ -21,6 +21,12 @@ const TEXT_FADE_IN_SEC := 0.25
 const TEXT_FADE_OUT_SEC := 0.4
 const FONT_PATH := "res://assets/fonts/pixel.ttf"   # optional, used only if the file exists
 
+# ---- Map transition (fire sweep) ----
+const TRANSITION_SHEET := "res://assets/anim/events/map_transition_fx_sheet.png"
+const TRANSITION_FRAMES := 36
+const TRANSITION_SWAP_FRAME := 18       # the map underneath is swapped once the screen is fully covered
+const TRANSITION_SPEED := 0.5           # 0.5 = 2.4 s total, 1.0 = 1.2 s
+
 var world: Node2D
 var overlay: CanvasLayer
 var _sfx: Array[AudioStreamPlayer] = []
@@ -28,6 +34,7 @@ var _sfx_next := 0
 var _text_root: Control
 var _text_tween: Tween
 var _debug_index := 0
+var _transition_busy := false
 
 var aliases := {
 	"spell_sorcerer_scorching_ray": "spell_wizard_scorching_ray",
@@ -175,24 +182,68 @@ func play(card_id: String) -> void:
 		else:
 			get_tree().create_timer(delay).timeout.connect(_run_step.bind(step))
 
-# Drop res://assets/sfx/<card_id>.wav and it plays automatically.
+# Drop res://assets/sfx/<card_id>.wav (or .ogg / .mp3) and it plays automatically.
+# For an enemy card this is its war cry.
 func play_sfx(card_id: String) -> void:
-	var path: String = "res://assets/sfx/%s.wav" % card_id
-	if not ResourceLoader.exists(path):
+	var path := ""
+	for ext in ["wav", "ogg", "mp3"]:
+		var p: String = "res://assets/sfx/%s.%s" % [card_id, ext]
+		if ResourceLoader.exists(p):
+			path = p
+			break
+	if path == "":
 		return
-	var p := _sfx[_sfx_next]
+	var player := _sfx[_sfx_next]
 	_sfx_next = (_sfx_next + 1) % _sfx.size()
-	p.stream = load(path)
-	p.play()
+	player.stream = load(path)
+	player.play()
 
-# F2 previews every sprite sheet card in order, no NFC card needed.
+# F2 previews each unique sprite sheet in order, no NFC card needed.
 func _unhandled_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_F2:
 		return
-	var ids := FxData.DATA.keys()
+	var ids: Array = []
+	var seen := {}
+	for id in FxData.DATA.keys():
+		var sheet: String = FxData.DATA[id]["sheet"]
+		if not seen.has(sheet):
+			seen[sheet] = true
+			ids.append(id)
 	play(ids[_debug_index % ids.size()])
 	_debug_index += 1
+
+# Fire sweep over the screen. on_swap is called once the screen is fully covered,
+# so the caller can switch the map underneath. Falls back to an instant swap.
+func play_map_transition(on_swap: Callable) -> void:
+	if _transition_busy or not ResourceLoader.exists(TRANSITION_SHEET):
+		on_swap.call()
+		return
+	_transition_busy = true
+	var sprite := Sprite2D.new()
+	sprite.texture = load(TRANSITION_SHEET)
+	sprite.hframes = SHEET_COLUMNS
+	sprite.vframes = SHEET_ROWS
+	sprite.frame = 0
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.position = SCREEN * 0.5
+	sprite.scale = SCREEN / FRAME_SIZE
+	if not DM_AT_LEFT:
+		sprite.rotation = PI
+	overlay.add_child(sprite)
+	var half := float(TRANSITION_SWAP_FRAME)
+	var full := float(TRANSITION_FRAMES)
+	var fps := SHEET_FPS * TRANSITION_SPEED
+	var tw := create_tween()
+	tw.tween_method(_set_sheet_frame.bind(sprite, TRANSITION_FRAMES), 0.0, half, half / fps)
+	tw.tween_callback(on_swap)
+	tw.tween_method(_set_sheet_frame.bind(sprite, TRANSITION_FRAMES), half, full, (full - half) / fps)
+	tw.tween_callback(_end_transition.bind(sprite))
+
+func _end_transition(sprite: Sprite2D) -> void:
+	_transition_busy = false
+	if is_instance_valid(sprite):
+		sprite.queue_free()
 
 # ---------- sprite sheet playback ----------
 
@@ -305,7 +356,9 @@ func _show_card_text(d: Dictionary, speed: float) -> void:
 	inner.add_theme_constant_override("separation", 20)
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inner.add_child(_card_label(d["stat"], 64, d["c_stat"]))
-	inner.add_child(_card_label(d["desc"], 44, Color(0.95, 0.95, 1.0)))
+	var desc_text: String = d["desc"]
+	if desc_text != "":
+		inner.add_child(_card_label(desc_text, 44, Color(0.95, 0.95, 1.0)))
 	panel.add_child(inner)
 	col.add_child(panel)
 
